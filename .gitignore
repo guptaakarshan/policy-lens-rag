@@ -1,0 +1,36 @@
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+
+# Frontend dependencies and builds
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Local document and model artifacts
+uploads/
+.faiss/
+*.faiss
+.cache/
+
+# Logs and system files
+*.log
+.DS_Store
+Thumbs.db
