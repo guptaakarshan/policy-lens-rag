@@ -1,10 +1,22 @@
-# Policy Document Q&A
+# PolicyLens
 
-A FastAPI backend and Streamlit regression app that answer policy questions using LangChain, OpenAI, and hybrid retrieval with FAISS and BM25. It accepts text-based PDFs and UTF-8 text files.
+PolicyLens lets you upload a policy document, ask questions about it, and see the passages behind each answer. The React interface connects to a FastAPI backend that searches the selected document. The original Streamlit interface is available for testing and comparing document processing.
 
-## Setup
+## Features
 
-Use Python 3.11 or 3.12. From the project directory in PowerShell:
+- Upload a PDF with selectable text or a UTF-8 TXT file up to 10 MiB. Choose a file or drag it into the document sidebar.
+- Keep multiple documents available and switch between them. Questions search the selected document.
+- See numbered sources with supporting text, PDF page numbers, and a section heading when available.
+- Review separate conversations for each document, start a new chat, and switch between light and dark mode.
+- Use Swagger UI to test the HTTP API, including a search endpoint that returns supporting passages without generating an answer.
+
+## Quick start
+
+You need Python 3.11 or 3.12, Node.js 22 with npm, and an OpenAI API key with access to the configured models. Run the backend and frontend in separate terminals.
+
+### 1. Start the backend
+
+From the project root in PowerShell:
 
 ```powershell
 python -m venv .venv
@@ -12,17 +24,27 @@ python -m venv .venv
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Set `OPENAI_API_KEY` in `.env`. Keep the file private. The `OPENAI_CHAT_MODEL` setting is optional and defaults to `gpt-4.1-mini`. Environment variables already set in the shell take precedence.
+Open the root `.env` and enter your key on the `OPENAI_API_KEY=` line. Then start FastAPI:
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run app.py
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-On macOS or Linux, use `.venv/bin/python` for the pip and Streamlit commands and `cp -n .env.example .env` to create the settings file.
+On macOS or Linux:
 
-## React frontend
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+[ -f .env ] || cp .env.example .env
+# Set OPENAI_API_KEY in .env before starting the server.
+.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
 
-PolicyLens is the React interface for uploading documents, asking questions, and reviewing citations. Start FastAPI on port 8000 using the command below. In a second terminal, from the project root:
+Check [API health](http://127.0.0.1:8000/api/health) for `{"status":"ok"}`. Opening the backend root redirects to [Swagger UI](http://127.0.0.1:8000/docs). The health endpoint checks the server process without calling OpenAI.
+
+### 2. Start the frontend
+
+In a second terminal, from the project root:
 
 ```powershell
 cd frontend
@@ -30,116 +52,128 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open [PolicyLens](http://localhost:5173). On macOS or Linux, use `npm` in place of `npm.cmd`. Use Node.js 22. The default API URL is `http://127.0.0.1:8000`. To use a different backend, copy `frontend/.env.example` to `frontend/.env`, set `VITE_API_URL`, and restart Vite. If you serve the frontend from a different origin, add it to the backend's `CORS_ORIGINS`. Keep OpenAI credentials in the backend environment.
+On macOS or Linux, use `npm` in place of `npm.cmd`. Open [PolicyLens](http://localhost:5173).
 
-Upload a PDF or TXT file and wait for indexing. Select a document, then press Enter to ask a question or Shift+Enter for a line break. Open a citation to inspect the policy excerpt. Switching documents restores their individual chats for the current browser session. New Chat clears the selected conversation, and reloading the page clears every conversation. Appearance switches between light and dark.
+### 3. Try a question
 
-From `frontend/`, run `npm.cmd run build` to type-check and create the production bundle in `dist/`.
+1. Upload [sample_policy.txt](sample_policy.txt) and wait for **Ready to use**.
+2. Ask “Who approves international travel?” Press **Enter** to send or **Shift+Enter** to add a line break.
+3. Expand a card under **Sources** to read the supporting policy text.
+4. Ask “What is the meal reimbursement limit?” to try a question the sample policy does not answer.
+5. Select **New chat** to clear the conversation for the selected document. Use a document’s options menu to delete it.
 
-## FastAPI backend
+## Configuration
 
-From the project root, start a single server process:
+| Setting | Where to set it | Default or purpose |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | Root `.env`, `backend/.env`, or server environment | Required for uploading and asking questions. |
+| `OPENAI_CHAT_MODEL` | Backend environment | `gpt-4.1-mini` |
+| `CORS_ORIGINS` | Backend environment | Comma-separated list. Defaults to `http://localhost:5173,http://127.0.0.1:5173`. |
+| `VITE_API_URL` | `frontend/.env` | `http://127.0.0.1:8000`. Use the backend base URL without `/api`. |
+
+Environment variables set in the shell take precedence over `backend/.env`, followed by the root `.env`. Copy [frontend/.env.example](frontend/.env.example) to `frontend/.env` only if you need to change the API URL. Restart the affected server after changing its environment. Keep API keys in the backend environment. Vite exposes `VITE_*` values to the browser.
+
+## API reference
+
+The request and response schemas are available in [Swagger UI](http://127.0.0.1:8000/docs) and at [OpenAPI JSON](http://127.0.0.1:8000/openapi.json).
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| GET | `/api/health` | Server status. |
+| POST | `/api/documents/upload` | Accepts multipart field `file`. Returns document details and a UUID with status 201. |
+| GET | `/api/documents` | Lists prepared documents. |
+| GET | `/api/documents/{document_id}` | Returns filename, size, creation time, chunk count, fallback status, and indexing time. |
+| DELETE | `/api/documents/{document_id}` | Removes the document and both indexes. Returns 204. |
+| POST | `/api/chat` | Returns an answer, sources cited in the answer, and timing and retrieval diagnostics. |
+| POST | `/api/search` | Returns ranked passages and diagnostics without generating an answer. |
+| GET | `/api/documents/{document_id}/chunks` | Returns chunk text, headings, metadata, and preprocessing details. |
+
+Run this from the project root in PowerShell to upload and ask a question:
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+$base = 'http://127.0.0.1:8000/api'
+$doc = curl.exe --fail --silent --show-error -F 'file=@sample_policy.txt' "$base/documents/upload" | ConvertFrom-Json
+$body = @{ document_id = $doc.document_id; question = 'Who approves international travel?' } | ConvertTo-Json
+Invoke-RestMethod -Uri "$base/chat" -Method Post -ContentType 'application/json' -Body $body
 ```
 
-Open [Swagger UI](http://127.0.0.1:8000/docs), or check `GET /api/health`. The health endpoint checks whether the server is running and makes no model calls. A project-root `.env` still works. You can also put the file in `backend/.env`. Shell variables take precedence, followed by `backend/.env` and then the root file. CORS allows the React dev server on localhost and 127.0.0.1 port 5173 by default. Set `CORS_ORIGINS` to a comma-separated list to change this.
+Use the same JSON body with `/api/search` to inspect candidate passages. `selected_count` gives the number of top-ranked passages used for answer generation. Source numbers correspond to references in the answer. PDF pages are one-based, spanning passages include an end page, and TXT page fields are null.
 
-| Method and path | Input and result |
-| --- | --- |
-| `GET /api/health` | Server status |
-| `POST /api/documents/upload` | Multipart `file` (PDF or UTF-8 TXT, up to 10 MiB). Returns 201 with a document UUID, chunk count and indexing latency. |
-| `GET /api/documents` | List indexed documents. |
-| `GET /api/documents/{document_id}` | Get document metadata. |
-| `DELETE /api/documents/{document_id}` | Remove the document, FAISS index and BM25 index. Returns 204. |
-| `POST /api/chat` | Submit a document UUID and question. Returns an answer, citations referenced in the answer, and latency measurements. |
-| `POST /api/search` | Submit the same JSON as chat. Returns ranked candidates with RRF and cross-encoder scores. |
-| `GET /api/documents/{document_id}/chunks` | Get excerpts, page metadata, heading hierarchy, removed lines and chunking fallback details. |
-
-Try uploading `sample_policy.txt` in Swagger. Copy the returned UUID into the JSON body for chat or search.
-
-```json
-{
-  "document_id": "00000000-0000-0000-0000-000000000000",
-  "question": "Who approves international travel?"
-}
-```
-
-Replace the example UUID with the upload's UUID. For search, `selected_count` identifies how many of the first ranked results would be sent to the answer model. Citations use one-based PDF page numbers and include the end page of spanning excerpts. Page values for TXT files are null.
-
-The API stores documents and indexes in memory for that server process. Each successful upload gets a new UUID, including repeated uploads of the same file. A restart clears all documents, so reupload after restarting. Use one worker because each process has its own registry. Keep the development server local. Every question is independent, and the API stores no conversation history.
-
-## Streamlit regression app
-
-The original Streamlit interface uses the same RAG package and keeps its own index for the current browser session.
-
-## Use the app
-
-Upload one PDF or TXT file, select **Prepare document**, and then ask a question. Match the numbers in the answer to the excerpts under **Cited sources**. Each source shows its filename and PDF page when available. PDFs need selectable text. Scanned PDFs require OCR before upload.
-
-Use the sidebar to choose **Section-Aware Recursive Chunking** (the default) or **Normal Recursive Chunking**. Changing modes clears the current answer and both indexes. Select **Prepare document** to build the indexes for the selected mode. Open **Chunking details** to compare detected headings, section and chunk counts, mean chunk size, fallback status, and the text and metadata of individual chunks.
-
-Section-aware mode removes recurring PDF margin text and page labels before heading detection. It also excludes recognizable entries under a contents label. The document title is kept in chunk metadata when available from the PDF or inferred from a prominent recurring header. **Chunking details** lists removed text and original page numbers. Normal mode provides an unprocessed baseline.
-
-For a demo, upload `sample_policy.txt` and ask who approves international travel. Ask for a meal reimbursement limit to try a question the sample doesn't answer.
+Common responses include 404 for a missing document UUID, 413 for oversized uploads, 415 for unsupported file types, and 422 for invalid inputs or unreadable documents. The request question has a 4,000-character limit.
 
 ## Architecture
 
-The FastAPI entry point is `backend/main.py`. Routes live in `backend/api/`, Pydantic contracts in `backend/schemas/`, and document and question services in `backend/services/`.
-
-| File | Responsibility |
+| Path | Responsibility |
 | --- | --- |
-| `app.py` | Streamlit upload, indexing controls, session state, questions, and citation display |
-| `backend/config.py` | Loads `.env` and defines model, chunking, retrieval, and request settings |
-| `backend/rag/document_loader.py` | Extracts source text, filename and page metadata, and reads PDF typography and layout with PyMuPDF |
-| `backend/rag/preprocessing.py` | Detects repeated margin text, page labels and contents entries before section detection |
-| `backend/rag/section_detector.py` | Detects headings and groups text under the active hierarchy, including across PDF pages |
-| `backend/rag/chunking.py` | Splits sections recursively and emits heading prefixes, stable chunk IDs, page ranges, and diagnostics |
-| `backend/rag/embeddings.py` | Initializes OpenAI embeddings for document chunks and questions |
-| `backend/rag/vector_store.py` | Embeds chunks and indexes normalized vectors with FAISS |
-| `backend/rag/retriever.py` | Builds the BM25 keyword index and combines keyword and FAISS rankings using Reciprocal Rank Fusion |
-| `backend/rag/reranker.py` | Caches the local cross-encoder, scores candidates in one batch, and reports ranks and fallback status |
-| `backend/rag/llm.py` | Initializes the configured OpenAI chat model |
-| `backend/rag/prompts.py` | Defines the grounding instructions, citation format, and fallback response |
-| `backend/rag/rag_chain.py` | Coordinates indexing, retrieval, LCEL answer generation, and citation validation |
-| `backend/rag/hybrid_search.py` | Fuses the FAISS and BM25 rankings |
+| `frontend/src/pages/`, `frontend/src/components/` | React workspace, document sidebar, question composer, Markdown answers, and expandable source cards. |
+| `frontend/src/hooks/`, `frontend/src/services/`, `frontend/src/types.ts` | Document and chat state, HTTP calls, and TypeScript API types. |
+| `backend/main.py`, `backend/config.py` | FastAPI setup and configuration for models, retrieval, file limits, and allowed origins. |
+| `backend/api/`, `backend/schemas/` | HTTP routing and Pydantic models. |
+| `backend/services/` | Document lifecycle, per-document indexes, search, chat, and diagnostics. |
+| `backend/rag/` | Document loading, preprocessing, chunking, embeddings, hybrid search, reranking, and answer generation. |
+| `backend/tests/` | API tests, RAG unit tests, and retrieval comparisons. |
+| `app.py` | Streamlit interface using the shared RAG code. |
 
-## RAG workflow
+### How a question is answered
 
-1. Write the upload to a temporary file for `PyPDFLoader` or `TextLoader`. Keep the original filename and one-based PDF page numbers in metadata, then remove the temporary file.
-2. Detect logical sections using numbering patterns, title cues, and PDF layout. PDF detection compares text size with the document's typical body size and also considers boldness, line spacing, block boundaries, and indentation. TXT detection uses numbering, Markdown headings, and isolated title-like lines. Each section owns its introductory text and continues across pages until a new heading. Keep a section intact when it fits, or recursively split at paragraph, line, sentence, and word boundaries. The default limit is 1,200 characters including the heading prefix, with up to 200 characters of body overlap within a section. If heading detection fails or the heading prefix cannot fit, use page-local recursive splitting.
-3. Embed the chunks with `text-embedding-3-small` for FAISS and use their tokens to build the BM25 index locally. The browser session reuses both indexes across questions and reruns. Removing or replacing the upload clears the indexes.
-4. Rank up to 12 candidates each by vector cosine similarity and BM25 keyword relevance. [Reciprocal Rank Fusion](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf) adds `1 / (60 + rank)` from each ranking that includes a chunk, with ranks starting at one. It selects up to 12 unique chunks for reranking. Adjust the search depth and fused pool size together with `RETRIEVAL_CANDIDATES`. The optional `RETRIEVAL_MIN_SIMILARITY` cutoff applies to vector results only.
-5. The local cross-encoder scores all question–chunk pairs in one call. By default, `cross-encoder/ms-marco-MiniLM-L6-v2` uses a batch size of 16 and truncates inputs at 512 tokens. The top four chunks go to the answer model. If loading or scoring fails, the top four RRF results are used. **Retrieval details** shows original ranks, cross-encoder scores, final ranks, and latency, including initial loading on the first question. Set `RERANKING_ENABLED`, `RERANKER_MODEL`, `RERANKER_BATCH_SIZE`, `RERANKER_MAX_LENGTH`, and `RETRIEVAL_TOP_K` in `config.py`.
-6. Send the question and numbered excerpts through a LangChain prompt, chat model, and text parser. The app returns a fallback if evidence is unavailable or citation labels are missing or invalid. The model judges whether each excerpt supports the claim. The app validates citation numbers.
+1. **Extract and clean.** PyPDF and PyMuPDF provide text, page numbers, and PDF layout information. Section-aware preprocessing removes recurring margin text, page labels, and recognizable contents entries.
+2. **Split.** Section-aware chunking uses headings and recursively splits longer sections. It defaults to 1,200 characters with up to 200 characters of overlap, and falls back to page-local recursive splitting when needed.
+3. **Index.** Each document gets its own normalized FAISS index using `text-embedding-3-small` and its own BM25 keyword index. These indexes are built on upload and reused across questions.
+4. **Search and rerank.** FAISS and BM25 each retrieve up to 12 candidates. Reciprocal Rank Fusion combines their rankings using constant 60. A local CPU cross-encoder, `cross-encoder/ms-marco-MiniLM-L6-v2`, reranks up to 12 combined results. The top four passages go to the answer model. If reranking fails, the original fused order is used.
+5. **Answer with sources.** The model receives the current question and numbered passages. The backend validates citation numbers and returns a fallback when evidence is unavailable or citation labels are invalid.
 
-Document chunks and questions are sent to OpenAI for embedding. The question and retrieved excerpts are also sent to OpenAI for answer generation. The index is held in memory and must be rebuilt after restarting the server.
+Tune chunk sizes, retrieval depth, reranking, and model settings in [backend/config.py](backend/config.py).
 
-Reranking itself runs on the local CPU. The first use downloads the public model weights if they are missing from the Hugging Face cache and loads the model once per process. After resolving an initialization failure, restart Streamlit to retry the load.
+## Storage and privacy
 
-Set `CHUNK_SIZE`, `CHUNK_OVERLAP`, `SECTION_AWARE_CHUNKING`, and `PRESERVE_HEADING_HIERARCHY` in `config.py`. With hierarchy prefixes disabled, chunks still include the immediate heading and retain the full path in metadata. PDF page ranges refer to the body text present in each chunk. Repeated text that makes overlap offsets ambiguous is split at page boundaries within the same section. Heading detection is heuristic, so plain-text numbered lists with title-like items and PDFs with complex layouts can be ambiguous.
+- FastAPI keeps documents and indexes in memory for one server process. Use a single worker for local development. Restarting the server clears the document list. Each upload receives a new UUID.
+- The browser holds conversations in memory by document. Refreshing the page clears chat history. Every API question is independent and sends the current question and document ID.
+- Document text and questions are sent to OpenAI to create embeddings. Answer generation sends the question and selected passages to OpenAI. Reranking runs locally.
+- The local API has no user authentication. The startup command binds it to loopback. Keep local settings and secrets out of Git.
 
-## Run tests
+## Tests and production build
+
+From the project root:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
-```
-
-The tests cover document loading, hierarchy, fallback, size and overlap, page attribution, hybrid retrieval, and citations without OpenAI calls. The HTTP tests also cover document isolation, index reuse, independent questions, validation, and Swagger.
-
-Compare RRF retrieval with and without the real local cross-encoder using:
-
-```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p compare_chunking.py -v
 .\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p compare_reranking.py -v
 ```
 
-This benchmark uses the bundled travel policy plus synthetic distractor sections, hand-labeled questions, BM25, and deterministic token vectors in FAISS. It reports Hit@1, Hit@4, mean reciprocal rank at four, and warm local retrieval latency. It measures retrieval on those samples without OpenAI calls or answer generation.
+The main suite covers extraction, preprocessing, chunking, retrieval, citation validation, and HTTP behavior without live OpenAI calls. The chunking comparison uses deterministic embeddings. The reranking comparison uses the real local cross-encoder and may download its weights on first use.
 
-Run the offline comparison with:
+To type-check and build the React app:
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p compare_chunking.py -v
+cd frontend
+npm.cmd run build
 ```
 
-The comparison uses the bundled travel TXT policy and a generated two-page eligibility PDF, with BM25 and deterministic token vectors in FAISS. For both travel questions, both strategies ranked a chunk containing the expected evidence first. Section-aware chunking produced four more focused chunks averaging 104 characters, while normal chunking produced one 419-character chunk. For the PDF question, both strategies surfaced the expected evidence across the retrieved chunks. Section-aware chunking kept the rule and its exception together in one first-ranked chunk, while normal chunking split them across two pages. These three examples test retrieval coverage and context grouping. They do not measure OpenAI semantic retrieval or answer quality.
+Vite writes the static build to `frontend/dist/`. The build uses the API URL set at build time. If you serve it from another origin, configure both the API URL and the backend’s allowed origins.
+
+## Streamlit comparison
+
+From the project root:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Upload a policy and select **Prepare document**. The sidebar lets you compare normal recursive chunking with the default section-aware strategy. **Chunking details** and **Retrieval details** show how the document was split and how passages were ranked. Streamlit maintains its own document state.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The frontend cannot connect | Open the health endpoint, confirm `VITE_API_URL` points to the running backend, and check that `CORS_ORIGINS` includes the exact frontend origin and port. |
+| Upload or chat fails with an OpenAI error | Check credentials, model access, and account limits. Restart the backend after changing its environment. |
+| A PDF has no readable text | Try selecting text in a PDF viewer. For a scanned document, apply OCR before uploading. Upload an unlocked copy of password-protected PDFs. |
+| The first answer is slow | The cross-encoder may be downloading weights or loading them into memory. Subsequent questions reuse the loaded model. |
+| Documents disappeared | Restarting the backend clears the in-memory indexes. Upload the documents again. |
+| The answer cannot be verified | Check whether the selected document contains the rule and try a question that names the relevant policy topic. |
+
+## Publishing the source to GitHub
+
+The project's ignore rules exclude local environment files, virtual environments, dependencies, caches, build output, and local upload artifacts. Commit the example environment files and the frontend package lockfile. Before committing, run `git diff --cached --name-only` and check the staged file list for credentials and private documents. If a secret has already been pushed, revoke it and create a new one.
+
